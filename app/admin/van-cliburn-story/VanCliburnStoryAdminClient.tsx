@@ -298,6 +298,7 @@ export function VanCliburnStoryAdminClient({
       <nav className="admin-content-nav" aria-label="Admin sections">
         <Link href="/admin/mattyc-content">Overview</Link>
         <Link className="active" href="/admin/van-cliburn-story">Van Cliburn Journey</Link>
+        <Link href="/admin/media">Media Center</Link>
         <Link href="/journey/road-to-2027-van-cliburn" target="_blank">Public page</Link>
       </nav>
 

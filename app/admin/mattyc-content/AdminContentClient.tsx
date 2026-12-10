@@ -491,6 +491,7 @@ export function AdminContentClient({
           </button>
         ))}
         <Link href="/admin/van-cliburn-story">Van Cliburn Journey</Link>
+        <Link href="/admin/media">Media Center</Link>
       </nav>
 
       <main className="admin-content-shell">

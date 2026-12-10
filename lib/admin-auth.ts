@@ -38,6 +38,11 @@ export function verifyAdminPasscode(candidate: string) {
   return Boolean(expected && sessionSecret() && equalStrings(candidate, expected));
 }
 
+export function createAdminRateLimitIdentifier(clientAddress: string) {
+  if (!sessionSecret()) throw new Error("Admin session secret is not configured.");
+  return createHmac("sha256", sessionSecret()).update(`admin-login:${clientAddress}`).digest("hex");
+}
+
 export function createAdminSessionToken(now = Date.now()) {
   if (!sessionSecret()) throw new Error("Admin session secret is not configured.");
   const expiresAt = String(Math.floor(now / 1000) + ADMIN_SESSION_MAX_AGE);
