@@ -37,6 +37,7 @@ type UploadJob = {
   preview?: string;
   path?: string;
   fileKey?: string;
+  file?: File;
 };
 
 const uploadStatuses = {
@@ -96,7 +97,7 @@ function UploadStatusList({ jobs }: { jobs: UploadJob[] }) {
     <li key={job.id} className={`media-upload-${job.status}`}>
       <div><strong>{job.name}</strong><span>{formatMediaFileSize(job.originalBytes)} original{job.optimizedBytes ? ` → ${formatMediaFileSize(job.optimizedBytes)} prepared` : ""}</span></div>
       {job.kind === "gallery" && job.preview && !job.path &&
-        <img className="media-upload-thumbnail" src={job.preview} alt={`Preview of ${job.name}`} loading="lazy" />}
+        <img className="media-upload-thumbnail" src={job.preview} alt={`Preview of ${job.name}`} />}
       <div><span>{uploadStatuses[job.status]}</span><span>{job.progress}%</span></div>
       <progress aria-label={`Upload progress for ${job.name}`} max="100" value={job.progress}>{job.progress}%</progress>
       {job.error ? <p>{job.error}</p> : null}
@@ -241,9 +242,18 @@ export function MediaAdminClient({ initialAuthenticated, configured }: { initial
       const payload = await responseJson<{ entry: MediaEntryDetail }>(response);
       createId.current = null;
       setForm(formFromEntry(payload.entry)); setGallery(payload.entry.gallery); setLinks(payload.entry.links);
-      resetPhotos();
+      if (nextForm.id) resetPhotos();
       setDirty(false);
       setSuccess(message);
+      const queued = nextForm.id ? [] : uploadJobs.filter((job) => job.file && job.preview);
+      if (queued.length) {
+        setUploading(true);
+        try {
+          await processPhotos(queued, payload.entry.id);
+        } finally {
+          setUploading(false);
+        }
+      }
       await loadEntries();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save media."); return null; }
     finally { operation.current = false; setSaving(false); }
@@ -273,7 +283,7 @@ export function MediaAdminClient({ initialAuthenticated, configured }: { initial
   }
 
   async function uploadPhotos(files: File[], kind: UploadJob["kind"], replacement?: MediaGalleryImage) {
-    if (!files.length || !form.id || operation.current) return;
+    if (!files.length || operation.current) return;
     if ((kind === "cover" || replacement) && files.length !== 1) {
       setError("Choose one photo for this position.");
       return;
@@ -281,77 +291,95 @@ export function MediaAdminClient({ initialAuthenticated, configured }: { initial
     operation.current = true;
     setUploading(true);
     setError(""); setSuccess("");
-    const jobs = files.map((file): UploadJob => ({
-      id: crypto.randomUUID(), kind, name: file.name, originalBytes: file.size,
-      fileKey: JSON.stringify([file.name, file.size, file.lastModified, file.type]),
-      status: "queued", progress: 0,
-    }));
-    setUploadJobs((items) => [...items.filter((item) => item.kind !== kind || item.path), ...jobs]);
-    const seen = new Set(uploadJobs.filter((job) => job.kind === kind && job.path).map((job) => job.fileKey));
-    let uploadedCount = 0;
+    const jobs = files.map((source): UploadJob & { file: File } => {
+      // Explorer can supply an empty or generic MIME type. Header validation still checks the bytes.
+      const extension = source.name.split(".").pop()?.toLowerCase();
+      const fallback = extension === "jpg" || extension === "jpeg" ? "image/jpeg"
+        : extension === "png" || extension === "webp" ? `image/${extension}` : "";
+      const file = fallback && (!source.type || source.type === "application/octet-stream")
+        ? new File([source], source.name, { type: fallback, lastModified: source.lastModified }) : source;
+      return {
+        id: crypto.randomUUID(), kind, name: file.name, originalBytes: file.size,
+        fileKey: JSON.stringify([file.name, file.size, file.lastModified, file.type]),
+        status: "queued", progress: 0, file,
+      };
+    });
+    const keep = (job: UploadJob) => job.kind !== kind || job.path || (kind === "gallery" && job.file);
+    uploadJobs.filter((job) => !keep(job)).forEach((job) => releasePreview(job.preview));
+    setUploadJobs((items) => [...items.filter(keep), ...jobs]);
+    const existing = uploadJobs.filter((job) => job.kind === kind && keep(job) && (job.path || job.file));
+    const seen = new Set(existing.map((job) => job.fileKey));
+    const queuedCount = existing.filter((job) => job.file).length;
+    const ready: UploadJob[] = [];
 
     try {
       // Validate headers before exposing source files to the thumbnail decoder.
-      const previews: Array<string | undefined> = [];
-      for (const [index, file] of files.entries()) {
-        const job = jobs[index];
+      for (const job of jobs) {
         try {
           if (!replacement && seen.has(job.fileKey)) throw new Error("This photo is already in the upload selection.");
+          if (kind === "gallery" && !replacement && gallery.length + ready.length + queuedCount >= 100) {
+            throw new Error("The gallery can hold at most 100 photos.");
+          }
           seen.add(job.fileKey);
-          await validateMediaImageSource(file);
+          await validateMediaImageSource(job.file);
           if (!mounted.current) return;
-          const preview = createPreview(file);
+          const preview = createPreview(job.file);
           updateUploadJob(job.id, { preview });
-          previews[index] = preview;
+          ready.push({ ...job, preview });
         } catch (reason) {
-          updateUploadJob(job.id, { status: "error", error: reason instanceof Error ? reason.message : "This photo couldn’t be opened." });
+          updateUploadJob(job.id, { file: undefined, status: "error", error: reason instanceof Error ? reason.message : "This photo couldn’t be opened." });
         }
       }
-
-      for (const [index, file] of files.entries()) {
-        if (!mounted.current) return;
-        const job = jobs[index];
-        let preview = previews[index];
-        if (!preview) continue;
-        try {
-          if (kind === "gallery" && !replacement && gallery.length + uploadedCount >= 100) {
-            throw new Error("The gallery is full. Remove a photo before adding another.");
-          }
-          const prepared = await prepareMediaImage(file, (value) =>
-            updateUploadJob(job.id, { status: "preparing", progress: Math.round(value * 0.4) }));
-          if (!mounted.current) return;
-          releasePreview(preview);
-          preview = createPreview(prepared.file);
-          updateUploadJob(job.id, { preview, optimizedBytes: prepared.optimizedBytes, status: "uploading", progress: 40 });
-          const uploaded = await uploadImage(prepared.file, form.id, kind, (value) =>
-            updateUploadJob(job.id, { status: value === 100 ? "processing" : "uploading", progress: 40 + Math.round(value * 0.59) }));
-          if (!mounted.current) return;
-          updateUploadJob(job.id, { status: "success", path: uploaded.path, progress: 100 });
-          if (kind === "cover") {
-            retirePhoto(form.cover_storage_path);
-            setForm((current) => ({ ...current, cover_storage_path: uploaded.path, cover_image_url: uploaded.url }));
-          } else if (replacement) {
-            retirePhoto(replacement.storage_path);
-            setGallery((items) => items.map((image) => image.id === replacement.id
-              ? { ...image, storage_path: uploaded.path, image_url: uploaded.url } : image));
-          } else {
-            setGallery((items) => [...items, {
-              id: job.id, media_entry_id: form.id, image_url: uploaded.url, storage_path: uploaded.path,
-              alt_text: "", caption: "", display_order: items.length, created_at: new Date().toISOString(),
-            }]);
-          }
-          uploadedCount++;
-          setDirty(true);
-        } catch (reason) {
-          releasePreview(preview);
-          updateUploadJob(job.id, { preview: undefined, status: "error", error: reason instanceof Error ? reason.message : "The upload failed. Try again." });
-        }
+      if (!ready.length) return;
+      if (form.id) await processPhotos(ready, form.id, replacement);
+      else {
+        setDirty(true);
+        setSuccess("Photos are ready. Save as Draft to upload them.");
       }
-      if (uploadedCount) setSuccess(`${uploadedCount} photo${uploadedCount === 1 ? "" : "s"} uploaded. Save the entry to keep your changes.`);
     } finally {
       operation.current = false;
       setUploading(false);
     }
+  }
+
+  async function processPhotos(jobs: UploadJob[], entryId: string, replacement?: MediaGalleryImage) {
+    let uploadedCount = 0;
+    for (const { id, kind, file, preview: originalPreview } of jobs) {
+      if (!mounted.current) return;
+      if (!file || !originalPreview) continue;
+      let preview = originalPreview;
+      try {
+        const prepared = await prepareMediaImage(file, (value) =>
+          updateUploadJob(id, { status: "preparing", progress: Math.round(value * 0.4) }));
+        if (!mounted.current) return;
+        releasePreview(preview);
+        preview = createPreview(prepared.file);
+        updateUploadJob(id, { preview, optimizedBytes: prepared.optimizedBytes, status: "uploading", progress: 40 });
+        const uploaded = await uploadImage(prepared.file, entryId, kind, (value) =>
+          updateUploadJob(id, { status: value === 100 ? "processing" : "uploading", progress: 40 + Math.round(value * 0.59) }));
+        if (!mounted.current) return;
+        updateUploadJob(id, { file: undefined, status: "success", path: uploaded.path, progress: 100 });
+        if (kind === "cover") {
+          retirePhoto(form.cover_storage_path);
+          setForm((current) => ({ ...current, cover_storage_path: uploaded.path, cover_image_url: uploaded.url }));
+        } else if (replacement) {
+          retirePhoto(replacement.storage_path);
+          setGallery((items) => items.map((image) => image.id === replacement.id
+            ? { ...image, storage_path: uploaded.path, image_url: uploaded.url } : image));
+        } else {
+          setGallery((items) => [...items, {
+            id, media_entry_id: entryId, image_url: uploaded.url, storage_path: uploaded.path,
+            alt_text: "", caption: "", display_order: items.length, created_at: new Date().toISOString(),
+          }]);
+        }
+        uploadedCount++;
+        setDirty(true);
+      } catch (reason) {
+        releasePreview(preview);
+        updateUploadJob(id, { file: undefined, preview: undefined, status: "error", error: reason instanceof Error ? reason.message : "The upload failed. Try again." });
+      }
+    }
+    if (uploadedCount) setSuccess(`${uploadedCount} photo${uploadedCount === 1 ? "" : "s"} uploaded. Save the entry to keep your changes.`);
   }
 
   function reorder(from: string, to: string) {
@@ -386,8 +414,8 @@ export function MediaAdminClient({ initialAuthenticated, configured }: { initial
               <legend>Cover Photo</legend>
               {coverSource && <img className="media-admin-cover-preview" src={coverSource} alt={form.cover_image_alt || "Cover preview"} />}
               <PhotoPicker label={form.cover_storage_path ? "Replace cover photo" : "Browse for a cover photo"}
-                disabled={!form.id || busy} onSelect={(files) => void uploadPhotos(files, "cover")} />
-              <p className="admin-story-muted">{form.id ? "JPEG, PNG or WebP. Photos are optimized automatically." : "Save a draft to enable photo uploads."}</p>
+                disabled={busy} onSelect={(files) => void uploadPhotos(files, "cover")} />
+              <p className="admin-story-muted">{form.id ? "JPEG, PNG or WebP. Photos are optimized automatically." : "Photos preview here and upload when you save the draft."}</p>
               <UploadStatusList jobs={uploadJobs.filter((job) => job.kind === "cover")} />
               <label>Alt text<input value={form.cover_image_alt} onChange={(event) => update("cover_image_alt", event.target.value)} /></label>
               {form.cover_storage_path && <button type="button" className="admin-danger-button" onClick={() => {
@@ -398,7 +426,7 @@ export function MediaAdminClient({ initialAuthenticated, configured }: { initial
             </fieldset>
             <fieldset>
               <legend>Photo Gallery</legend>
-              <PhotoPicker label="Browse for gallery photos" multiple disabled={!form.id || busy}
+              <PhotoPicker label="Browse for gallery photos" multiple disabled={busy}
                 onSelect={(files) => void uploadPhotos(files, "gallery")} />
               <p className="admin-story-muted">Drag a photo by its handle or use the arrow buttons to change its position.</p>
               <UploadStatusList jobs={uploadJobs.filter((job) => job.kind === "gallery")} />

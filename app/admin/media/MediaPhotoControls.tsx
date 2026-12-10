@@ -12,32 +12,27 @@ export function PhotoPicker({ label, multiple = false, disabled, compact = false
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const dragDepth = useRef(0);
   return (
     <div
       className={compact ? "media-photo-picker-compact" : "media-photo-picker"}
       data-drag-over={over && !disabled}
-      onDragEnter={(event) => {
-        if (compact || !event.dataTransfer.types.includes("Files")) return;
-        event.preventDefault();
-        dragDepth.current++;
-        if (!disabled) setOver(true);
-      }}
       onDragOver={(event) => {
-        if (compact || !event.dataTransfer.types.includes("Files")) return;
+        if (compact || !Array.from(event.dataTransfer.types).includes("Files")) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+        setOver(!disabled);
       }}
-      onDragLeave={() => {
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (!dragDepth.current) setOver(false);
+      onDragLeave={(event) => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+          setOver(false);
+        }
       }}
       onDrop={(event) => {
-        if (compact || !event.dataTransfer.types.includes("Files")) return;
+        if (compact) return;
         event.preventDefault();
-        dragDepth.current = 0;
         setOver(false);
-        if (!disabled) onSelect(Array.from(event.dataTransfer.files));
+        const files = Array.from(event.dataTransfer.files);
+        if (!disabled && files.length) onSelect(files);
       }}
     >
       <input ref={input} type="file" hidden accept={MEDIA_IMAGE_ACCEPT} multiple={multiple} disabled={disabled}
@@ -47,8 +42,10 @@ export function PhotoPicker({ label, multiple = false, disabled, compact = false
           if (files.length) onSelect(files);
         }}
       />
-      <button type="button" disabled={disabled} onClick={() => input.current?.click()}>{label}</button>
-      {!compact && <span>or drop {multiple ? "photos" : "one photo"} here</span>}
+      <button type="button" disabled={disabled} onClick={() => input.current?.click()}>
+        <span>{label}</span>
+        {!compact && <span>or drop {multiple ? "photos" : "one photo"} here</span>}
+      </button>
     </div>
   );
 }

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout } from "node:timers/promises";
 import test from "node:test";
@@ -42,7 +44,7 @@ test("Media Center Chromium workflows against loopback fixtures", { skip: !playw
     return child;
   };
   const chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
-  let browser, child;
+  let browser, child, photoDir;
   try {
     const [buildStatus] = await once(next("build"), "exit");
     assert.equal(buildStatus, 0, "Loopback build failed");
@@ -89,10 +91,6 @@ test("Media Center Chromium workflows against loopback fixtures", { skip: !playw
     await editor.getByLabel("Title").pressSequentially("Studio Recital QA");
     assert.equal(await editor.getByLabel("Slug").inputValue(), "studio-recital-qa");
     await editor.getByLabel("Full description").fill("A unique nocturne from the studio.");
-    await editor.getByRole("button", { name: "Save as Draft" }).click();
-    await feedback("Media entry saved.");
-    const id = [...stub.entries.keys()][0];
-    assert.ok(id);
     const group = (legend) => editor.getByRole("group", { name: legend, exact: true });
     const cover = group("Cover Photo");
     const gallery = group("Photo Gallery");
@@ -103,33 +101,51 @@ test("Media Center Chromium workflows against loopback fixtures", { skip: !playw
     const first = await photo("cover.png", "#ab4c37");
     const replacement = await photo("replacement.png", "#248364");
     const files = [await photo("gallery-1.png", "#406092"), await photo("gallery-2.png", "#663569"), await photo("gallery-3.png", "#bb8833")];
+    photoDir = await mkdtemp(join(tmpdir(), "mattyc-browser-drop-"));
+    for (const file of [first, ...files]) await writeFile(join(photoDir, file.name), file.buffer);
+    await writeFile(join(photoDir, "invalid.png"), "Not a photo");
+    const cdp = await admin.newCDPSession(page);
+    async function dropFiles(group, names) {
+      const zone = group.locator(".media-photo-picker");
+      await zone.scrollIntoViewIfNeeded();
+      const bounds = await zone.boundingBox();
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      // Drop real local files through Chromium's input pipeline and hit testing.
+      const data = { items: [], files: names.map((name) => join(photoDir, name)), dragOperationsMask: 1 };
+      for (const type of ["dragEnter", "dragOver"]) {
+        await cdp.send("Input.dispatchDragEvent", { type, x, y, data });
+      }
+      await zone.and(page.locator('[data-drag-over="true"]')).waitFor();
+      await cdp.send("Input.dispatchDragEvent", { type: "drop", x, y, data });
+      assert.equal(await zone.getAttribute("data-drag-over"), "false");
+    }
+    await dropFiles(cover, [first.name]);
+    await see(cover.locator("img[src^='blob:']"));
+    await dropFiles(gallery, files.slice(0, 2).map((file) => file.name));
+    await see(gallery.getByAltText("Preview of gallery-1.png"));
+    await see(gallery.getByAltText("Preview of gallery-2.png"));
+    await dropFiles(gallery, ["invalid.png"]);
+    await see(gallery.locator(".media-upload-error p"));
+    assert.equal(stub.objects.size, 0);
+
     const uploadRoute = "**/api/admin/media/upload";
     let resumeUpload;
     await page.route(uploadRoute, async (route) => {
       await new Promise((resolve) => { resumeUpload = resolve; });
       await route.continue();
     }, { times: 1 });
-    await cover.locator("input[type=file]").setInputFiles(first);
+    await editor.getByRole("button", { name: "Save as Draft" }).click();
     await cover.locator("img[src^='blob:']").waitFor();
     await page.waitForFunction(() => document.querySelector(".media-admin-cover-preview")?.naturalWidth > 0);
     assert.ok(await editor.getByRole("button", { name: "Publish", exact: true }).isDisabled());
     await page.waitForFunction(() => Boolean(document.querySelector(".media-upload-uploading")));
+    const id = [...stub.entries.keys()][0];
+    assert.ok(id);
     while (!resumeUpload) await setTimeout(25);
     resumeUpload();
-    await feedback("1 photo uploaded. Save the entry to keep your changes.");
+    await feedback("3 photos uploaded. Save the entry to keep your changes.");
 
-    await gallery.locator("input[multiple]").setInputFiles(files.slice(0, 2));
-    await feedback("2 photos uploaded. Save the entry to keep your changes.");
-    const transfer = await page.evaluateHandle(({ name, data }) => {
-      const drop = new DataTransfer();
-      drop.items.add(new File([new Uint8Array(data)], name, { type: "image/png" }));
-      return drop;
-    }, { name: files[2].name, data: [...files[2].buffer] });
-    const zone = gallery.locator(".media-photo-picker");
-    await zone.dispatchEvent("dragenter", { dataTransfer: transfer });
-    assert.equal(await zone.getAttribute("data-drag-over"), "true");
-    await zone.dispatchEvent("drop", { dataTransfer: transfer });
-    await transfer.dispose();
+    await dropFiles(gallery, [files[2].name]);
     await feedback("1 photo uploaded. Save the entry to keep your changes.");
     const cards = gallery.locator("[data-gallery-photo]");
     await cards.nth(0).getByLabel("Caption").fill("First rehearsal");
@@ -146,7 +162,9 @@ test("Media Center Chromium workflows against loopback fixtures", { skip: !playw
     await page.mouse.up();
     assert.equal(await cards.nth(0).getByLabel("Caption").inputValue(), "First rehearsal");
     await cards.nth(2).getByRole("button", { name: "Remove" }).click();
-    await cover.locator("input[type=file]").setInputFiles(replacement);
+    const chooser = page.waitForEvent("filechooser");
+    await cover.locator(".media-photo-picker button").click({ position: { x: 8, y: 8 } });
+    await (await chooser).setFiles(replacement);
     await feedback("1 photo uploaded. Save the entry to keep your changes.");
     await cover.getByLabel("Alt text").fill("A green cover photo");
     await editor.getByLabel("YouTube URL").fill("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
@@ -241,6 +259,7 @@ test("Media Center Chromium workflows against loopback fixtures", { skip: !playw
     throw error;
   } finally {
     await browser?.close();
+    if (photoDir) await rm(photoDir, { recursive: true, force: true });
     child?.kill();
     stub.server.closeAllConnections();
     stub.server.close();

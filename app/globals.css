@@ -3001,12 +3001,6 @@ button.media-center-card-image, button.media-featured-image, button.media-detail
 .media-admin-form .media-editor-lock { border: 0; padding: 0; gap: 24px; }
 .media-admin-cover-preview { display: block; width: min(100%, 520px); max-height: 360px; object-fit: contain; background: #171411; }
 .media-photo-picker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 20px;
   border: 2px dashed var(--line);
   background: var(--paper);
   color: var(--muted);
@@ -3018,14 +3012,24 @@ button.media-center-card-image, button.media-featured-image, button.media-detail
 }
 .media-photo-picker:has(button:disabled) { opacity: .65; }
 .media-photo-picker button {
-  border: 1px solid var(--line);
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 0;
   border-radius: 0;
-  background: white;
-  padding: 10px 14px;
+  background: transparent;
+  padding: 30px 14px;
+  cursor: pointer;
   font: inherit;
   font-weight: 700;
   color: var(--foreground);
 }
+.media-photo-picker button > span { pointer-events: none; }
+.media-photo-picker button:disabled { pointer-events: none; }
+.media-photo-picker button > span + span { font-weight: normal; }
 .media-upload-status { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .media-upload-status li { display: grid; gap: 6px; border: 1px solid var(--line); padding: 10px 12px; background: rgba(255,255,255,.45); }
 .media-upload-status li > div { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
