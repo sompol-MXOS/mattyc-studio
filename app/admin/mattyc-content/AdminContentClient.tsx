@@ -16,10 +16,16 @@ import type {
   EducationalSeries,
   PublicationStatus,
   SeriesEpisode,
+  StudioProject,
 } from "../../../lib/mattyc-content-types";
 import { AdminImageUpload } from "./AdminImageUpload";
 
-type AdminTab = "overview" | "series" | "episodes" | "works";
+type AdminTab = "overview" | "creation" | "series" | "episodes" | "works";
+
+type ProjectCoverForm = {
+  cover_image_url: string;
+  cover_image_alt: string;
+};
 
 type SeriesForm = {
   id: string;
@@ -81,6 +87,13 @@ const emptyData: AdminContentData = {
 
 function toDateTimeInput(value: string | null) {
   return value ? value.slice(0, 16) : "";
+}
+
+function projectCoverForm(project?: StudioProject): ProjectCoverForm {
+  return {
+    cover_image_url: project?.cover_image_url ?? "",
+    cover_image_alt: project?.cover_image_alt ?? "",
+  };
 }
 
 function newSeriesForm(projectId = ""): SeriesForm {
@@ -175,6 +188,8 @@ export function AdminContentClient({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [educationCoverForm, setEducationCoverForm] = useState<ProjectCoverForm>(projectCoverForm());
+  const [originalsCoverForm, setOriginalsCoverForm] = useState<ProjectCoverForm>(projectCoverForm());
   const [seriesForm, setSeriesForm] = useState<SeriesForm>(newSeriesForm());
   const [episodeForm, setEpisodeForm] = useState<EpisodeForm>(newEpisodeForm());
   const [workForm, setWorkForm] = useState<WorkForm>(newWorkForm());
@@ -201,6 +216,8 @@ export function AdminContentClient({
       const education = nextData.projects.find((project) => project.slug === "educational-series");
       const originals = nextData.projects.find((project) => project.slug === "originals-experiments");
       const hanon = nextData.series.find((series) => series.slug === "hanon-a-day") ?? nextData.series[0];
+      setEducationCoverForm(projectCoverForm(education));
+      setOriginalsCoverForm(projectCoverForm(originals));
       setSeriesForm((current) => current.project_id ? current : newSeriesForm(education?.id));
       setEpisodeForm((current) => current.series_id ? current : newEpisodeForm(hanon));
       setWorkForm((current) => current.project_id ? current : newWorkForm(originals?.id));
@@ -385,6 +402,19 @@ export function AdminContentClient({
     if (saved && !seriesForm.id) setSeriesForm(newSeriesForm(educationProject?.id));
   }
 
+  async function submitProjectCover(
+    event: FormEvent<HTMLFormElement>,
+    project: StudioProject | undefined,
+    form: ProjectCoverForm,
+  ) {
+    event.preventDefault();
+    if (!project) {
+      setError("The matching Creation project is missing from the content archive.");
+      return;
+    }
+    await saveResource("project", project.id, form, `${project.title} cover updated.`);
+  }
+
   async function submitEpisode(event: FormEvent<HTMLFormElement> | null, addNext = false) {
     event?.preventDefault();
     const currentSeries = data.series.find((series) => series.id === episodeForm.series_id);
@@ -477,6 +507,7 @@ export function AdminContentClient({
       <nav className="admin-content-nav" aria-label="Admin sections">
         {([
           ["overview", "Overview"],
+          ["creation", "Creation Page"],
           ["series", "Educational Series"],
           ["episodes", "Episodes"],
           ["works", "Originals & Experiments"],
@@ -505,6 +536,84 @@ export function AdminContentClient({
             onAddSeries={startNewSeries}
             onAddWork={startNewWork}
           />
+        ) : null}
+
+        {!loading && activeTab === "creation" ? (
+          <div className="admin-content-stack">
+            <div className="admin-creation-heading">
+              <p className="eyebrow">Creation landing page</p>
+              <h2>Section cover photographs</h2>
+              <p>
+                These landscape covers are independent from series, episode, and creative-work
+                artwork. The public page uses its built-in studio photographs when a cover is empty.
+              </p>
+            </div>
+            <div className="admin-content-workspace admin-cover-workspace">
+              <form
+                className="admin-content-form"
+                onSubmit={(event) => void submitProjectCover(event, educationProject, educationCoverForm)}
+              >
+                <AdminFormHeading title="Educational Series cover" onReset={() => setEducationCoverForm(projectCoverForm(educationProject))} />
+                <AdminImageUpload
+                  label="Educational Series cover image"
+                  helper="Recommended 16:9 landscape image · at least 1600 × 900 px"
+                  folder="projects"
+                  slug="educational-series"
+                  value={educationCoverForm.cover_image_url}
+                  onChange={(cover_image_url) => setEducationCoverForm((current) => ({
+                    ...current,
+                    cover_image_url,
+                    cover_image_alt: cover_image_url ? current.cover_image_alt : "",
+                  }))}
+                />
+                <label>
+                  Image alt text
+                  <input
+                    required={Boolean(educationCoverForm.cover_image_url)}
+                    maxLength={240}
+                    value={educationCoverForm.cover_image_alt}
+                    onChange={(event) => setEducationCoverForm((current) => ({ ...current, cover_image_alt: event.target.value }))}
+                    placeholder="Describe what is visible in the photograph"
+                  />
+                </label>
+                <button type="submit" disabled={saving || !educationProject}>
+                  {saving ? "Saving…" : "Save Educational Series cover"}
+                </button>
+              </form>
+
+              <form
+                className="admin-content-form"
+                onSubmit={(event) => void submitProjectCover(event, originalsProject, originalsCoverForm)}
+              >
+                <AdminFormHeading title="Originals & Experiments cover" onReset={() => setOriginalsCoverForm(projectCoverForm(originalsProject))} />
+                <AdminImageUpload
+                  label="Originals & Experiments cover image"
+                  helper="Recommended 16:9 landscape image · at least 1600 × 900 px"
+                  folder="projects"
+                  slug="originals-experiments"
+                  value={originalsCoverForm.cover_image_url}
+                  onChange={(cover_image_url) => setOriginalsCoverForm((current) => ({
+                    ...current,
+                    cover_image_url,
+                    cover_image_alt: cover_image_url ? current.cover_image_alt : "",
+                  }))}
+                />
+                <label>
+                  Image alt text
+                  <input
+                    required={Boolean(originalsCoverForm.cover_image_url)}
+                    maxLength={240}
+                    value={originalsCoverForm.cover_image_alt}
+                    onChange={(event) => setOriginalsCoverForm((current) => ({ ...current, cover_image_alt: event.target.value }))}
+                    placeholder="Describe what is visible in the photograph"
+                  />
+                </label>
+                <button type="submit" disabled={saving || !originalsProject}>
+                  {saving ? "Saving…" : "Save Originals & Experiments cover"}
+                </button>
+              </form>
+            </div>
+          </div>
         ) : null}
 
         {!loading && activeTab === "series" ? (

@@ -11,14 +11,66 @@ export const metadata: Metadata = {
 
 export const revalidate = 60;
 
+function countLabel(count: number | null, singular: string, plural: string) {
+  if (count === null) return null;
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function LongArrow() {
+  return (
+    <svg className="creation-section-arrow" viewBox="0 0 52 20" aria-hidden="true">
+      <path d="M1 10h47M40 2l8 8-8 8" />
+    </svg>
+  );
+}
+
 export default async function CreationPage() {
   const { data } = await getStudioSnapshot();
   const seriesTitle = data.featuredSeries?.title ?? "Hanon A-Day";
+  const episodeCount = countLabel(data.episodeCount, "episode", "episodes");
+  const workCount = countLabel(data.originalWorkCount, "work", "works");
+
+  const sections = [
+    {
+      number: "01",
+      eyebrow: "Learn / test / share",
+      title: "Educational Series by MattYC",
+      description:
+        "Ideas from my practice room—explored, tested, and shared as part of my own learning process.",
+      meta: [seriesTitle, episodeCount].filter(Boolean).join(" / "),
+      href: "/creation/educational-series",
+      cta: "Watch the series",
+      image:
+        data.educationalProject?.cover_image_url ?? "/images/studio/practice-room.jpg",
+      alt:
+        data.educationalProject?.cover_image_alt ??
+        "Hands practicing piano beside an open score in a sunlit room",
+    },
+    {
+      number: "02",
+      eyebrow: "Compose / experiment / discover",
+      title: "Originals & Experiments",
+      description:
+        "From playing music to making music through small original ideas, sound, and technology.",
+      meta: ["Chrome Music Lab", workCount].filter(Boolean).join(" / "),
+      href: "/creation/originals",
+      cta: "Explore originals",
+      image:
+        data.originalsProject?.cover_image_url ?? "/images/studio/music-creation.jpg",
+      alt:
+        data.originalsProject?.cover_image_alt ??
+        "Hands creating music with a keyboard and laptop in a warm studio",
+    },
+  ];
 
   return (
     <>
       <section className="page-photo-hero creation-hero">
-        <img className="page-hero-image" src="/images/matt-creation.jpg" alt="Matt creating music at a keyboard" />
+        <img
+          className="page-hero-image"
+          src="/images/matt-creation.jpg"
+          alt="Matt creating music at a keyboard"
+        />
         <div className="page-hero-overlay">
           <p className="eyebrow">Creation</p>
           <h1>Creation is where I want to keep exploring.</h1>
@@ -47,43 +99,30 @@ export default async function CreationPage() {
           </div>
 
           <div className="creation-hub-list">
-            <article className="creation-hub-row">
-              <span>01</span>
-              <div>
-                <p className="eyebrow">Learn / test / share</p>
-                <h3>Educational Series by MattYC</h3>
-                <p>
-                  Ideas from my practice room—explored, tested, and shared as part
-                  of my own learning process.
-                </p>
-                <p className="creation-hub-current">
-                  Currently featuring: {seriesTitle}
-                  {data.episodeCount !== null ? ` / ${data.episodeCount} episodes` : ""}
-                </p>
-                <Link className="text-link" href="/creation/educational-series">
-                  Explore educational series
+            {sections.map((section) => (
+              <article className="creation-section" key={section.number}>
+                <span className="creation-section-number">{section.number}</span>
+                <p className="eyebrow creation-section-eyebrow">{section.eyebrow}</p>
+                <Link
+                  className="creation-section-image-link"
+                  href={section.href}
+                  aria-label={`${section.cta}: ${section.title}`}
+                >
+                  {/* Project covers may be local fallbacks or admin-managed Supabase URLs. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={section.image} alt={section.alt} />
                 </Link>
-              </div>
-            </article>
-
-            <article className="creation-hub-row">
-              <span>02</span>
-              <div>
-                <p className="eyebrow">Compose / experiment / discover</p>
-                <h3>Originals &amp; Experiments</h3>
-                <p>
-                  From playing music to making music through small original ideas,
-                  sound, and technology.
-                </p>
-                <p className="creation-hub-current">
-                  Including experiments made with Chrome Music Lab
-                  {data.originalWorkCount !== null ? ` / ${data.originalWorkCount} works` : ""}
-                </p>
-                <Link className="text-link" href="/creation/originals">
-                  Explore originals
-                </Link>
-              </div>
-            </article>
+                <div className="creation-section-copy">
+                  <h3>{section.title}</h3>
+                  <p className="creation-section-description">{section.description}</p>
+                  <p className="creation-hub-current">{section.meta}</p>
+                  <Link className="creation-section-cta" href={section.href}>
+                    <span>{section.cta}</span>
+                    <LongArrow />
+                  </Link>
+                </div>
+              </article>
+            ))}
           </div>
         </section>
       </section>

@@ -8,6 +8,7 @@ export type StudioProject = {
   description: string | null;
   project_type: string;
   cover_image_url: string | null;
+  cover_image_alt: string | null;
   featured: boolean;
   featured_order: number | null;
   status: PublicationStatus;

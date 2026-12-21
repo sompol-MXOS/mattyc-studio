@@ -4,8 +4,24 @@ import {
   nextEpisodeDraft,
   validateCreativeWork,
   validateEpisode,
+  validateProjectCover,
   validateSeries,
 } from "../lib/mattyc-admin-validation.ts";
+
+test("validates accessible project covers without changing project metadata", () => {
+  const valid = validateProjectCover({
+    cover_image_url: "https://example.com/creation-cover.jpg",
+    cover_image_alt: "Hands playing a grand piano beside an open score",
+  });
+  assert.equal(valid.ok, true);
+  assert.deepEqual(Object.keys(valid.data).sort(), ["cover_image_alt", "cover_image_url"]);
+
+  const missingAlt = validateProjectCover({
+    cover_image_url: "https://example.com/creation-cover.jpg",
+    cover_image_alt: "",
+  });
+  assert.equal(missingAlt.ok, false);
+});
 
 test("creates an incomplete Hanon draft with a safe placeholder title", () => {
   const result = validateEpisode({

@@ -29,6 +29,7 @@ test("builds unique, prefixed paths with an extension derived from MIME type", (
   const path = createImageStoragePath("episodes", "Hanon A-Day / Episode 01", "image/jpeg", "fixed-id");
   assert.equal(path, "episodes/hanon-a-day-episode-01/fixed-id.jpg");
   assert.equal(isMattycImageFolder("originals"), true);
+  assert.equal(isMattycImageFolder("projects"), true);
   assert.equal(isMattycImageFolder("videos"), false);
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, useEffect, useState } from "react";
+import { ChangeEvent, DragEvent, useEffect, useState } from "react";
 import {
   isCloseToPortraitRatio,
   MATTYC_IMAGE_ACCEPT,
@@ -27,6 +27,27 @@ async function imageDimensions(url: string) {
   });
 }
 
+function uploadImage(body: FormData, onProgress: (progress: number) => void) {
+  return new Promise<{ url: string }>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/admin/mattyc-content/upload");
+    request.responseType = "json";
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    });
+    request.addEventListener("load", () => {
+      const result = (request.response ?? {}) as { url?: string; error?: string };
+      if (request.status >= 200 && request.status < 300 && result.url) {
+        resolve({ url: result.url });
+      } else {
+        reject(new Error(result.error || "Image upload failed."));
+      }
+    });
+    request.addEventListener("error", () => reject(new Error("Image upload failed.")));
+    request.send(body);
+  });
+}
+
 export function AdminImageUpload({
   label,
   helper,
@@ -38,6 +59,8 @@ export function AdminImageUpload({
 }: AdminImageUploadProps) {
   const [localPreview, setLocalPreview] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [warning, setWarning] = useState("");
@@ -46,11 +69,7 @@ export function AdminImageUpload({
     if (localPreview) URL.revokeObjectURL(localPreview);
   }, [localPreview]);
 
-  async function selectImage(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
+  async function selectImage(file: File) {
     setError("");
     setMessage("");
     setWarning("");
@@ -81,19 +100,16 @@ export function AdminImageUpload({
     }
 
     setUploading(true);
+    setUploadProgress(0);
     try {
       const body = new FormData();
       body.append("file", file);
       body.append("folder", folder);
       body.append("slug", slug);
-      const response = await fetch("/api/admin/mattyc-content/upload", {
-        method: "POST",
-        body,
-      });
-      const result = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!response.ok || !result.url) throw new Error(result.error || "Image upload failed.");
+      const result = await uploadImage(body, setUploadProgress);
       onChange(result.url);
-      setMessage("Image uploaded. Save the content item to keep this URL.");
+      setUploadProgress(100);
+      setMessage("Image uploaded. Save changes to publish it.");
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "Image upload failed.");
     } finally {
@@ -101,29 +117,78 @@ export function AdminImageUpload({
     }
   }
 
+  function onFileInput(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) void selectImage(file);
+  }
+
+  function onDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDragging(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file && !uploading) void selectImage(file);
+  }
+
+  function removeImage() {
+    setLocalPreview((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return "";
+    });
+    setError("");
+    setWarning("");
+    setMessage("Image removed. Save changes to publish this update.");
+    setUploadProgress(0);
+    onChange("");
+  }
+
   const preview = localPreview || value;
   return (
-    <fieldset className="admin-image-upload">
+    <fieldset className="admin-image-upload" aria-busy={uploading}>
       <legend>{label}</legend>
       <p className="admin-image-helper">{helper}</p>
-      <label className="admin-image-picker">
-        <span>{uploading ? "Uploading…" : "Choose image"}</span>
+      <label
+        className={`admin-image-dropzone${dragging ? " is-dragging" : ""}`}
+        onDragEnter={(event) => {
+          event.preventDefault();
+          if (!uploading) setDragging(true);
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDragLeave={() => setDragging(false)}
+        onDrop={onDrop}
+      >
+        <span>{uploading ? `Uploading ${uploadProgress}%` : preview ? "Replace image" : "Drop image here or choose a file"}</span>
         <input
           type="file"
           accept={MATTYC_IMAGE_ACCEPT}
           disabled={uploading}
-          onChange={(event) => void selectImage(event)}
+          onChange={onFileInput}
         />
       </label>
+      {uploading ? (
+        <progress className="admin-image-progress" max="100" value={uploadProgress}>
+          {uploadProgress}%
+        </progress>
+      ) : null}
       <p className="admin-image-limits">JPG, PNG, or WebP · maximum 5 MB</p>
       {warning ? <p className="admin-image-warning">{warning}</p> : null}
       {message ? <p className="admin-story-success">{message}</p> : null}
       {error ? <p className="admin-story-error">{error}</p> : null}
       {preview ? (
-        <div className={`admin-image-preview${portrait ? " admin-image-preview-portrait" : ""}`}>
-          {/* Blob previews and arbitrary Supabase/manual URLs are intentionally rendered directly. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={preview} alt={`${label} preview`} />
+        <div className="admin-image-preview-wrap">
+          <div className={`admin-image-preview${portrait ? " admin-image-preview-portrait" : ""}`}>
+            {/* Blob previews and arbitrary Supabase/manual URLs are intentionally rendered directly. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={preview} alt={`${label} preview`} />
+          </div>
+          <button
+            type="button"
+            className="admin-image-remove"
+            disabled={uploading}
+            onClick={removeImage}
+          >
+            Remove image
+          </button>
         </div>
       ) : null}
     </fieldset>

@@ -2,7 +2,7 @@ export const MATTYC_CONTENT_BUCKET = "mattyc-content";
 export const MATTYC_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const MATTYC_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
 
-export const mattycImageFolders = ["episodes", "series", "originals"] as const;
+export const mattycImageFolders = ["episodes", "series", "originals", "projects"] as const;
 export type MattycImageFolder = (typeof mattycImageFolders)[number];
 
 const extensionByMimeType = {

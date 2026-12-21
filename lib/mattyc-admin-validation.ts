@@ -9,7 +9,7 @@ export const workTypes = [
   "collaboration",
 ] as const;
 
-export type AdminResource = "series" | "episode" | "creativeWork";
+export type AdminResource = "project" | "series" | "episode" | "creativeWork";
 export type ValidationResult =
   | { ok: true; data: Record<string, string | number | boolean | null> }
   | { ok: false; errors: string[] };
@@ -94,6 +94,29 @@ function validateOptionalDate(value: string | null, label: string, errors: strin
 function publicationDate(status: PublicationStatus, value: string | null) {
   if (value) return new Date(value).toISOString();
   return status === "published" ? new Date().toISOString() : null;
+}
+
+export function validateProjectCover(input: Record<string, unknown>): ValidationResult {
+  const errors: string[] = [];
+  const coverImageUrl = optionalText(input, "cover_image_url");
+  const coverImageAlt = optionalText(input, "cover_image_alt");
+
+  validateOptionalUrl(coverImageUrl, "Cover image URL", errors);
+  if (coverImageUrl && !coverImageAlt) {
+    errors.push("Image alt text is required when a cover image is set.");
+  }
+  if (coverImageAlt && coverImageAlt.length > 240) {
+    errors.push("Image alt text must be 240 characters or fewer.");
+  }
+
+  if (errors.length) return { ok: false, errors };
+  return {
+    ok: true,
+    data: {
+      cover_image_url: coverImageUrl,
+      cover_image_alt: coverImageAlt,
+    },
+  };
 }
 
 export function validateSeries(input: Record<string, unknown>): ValidationResult {
@@ -229,6 +252,7 @@ export function validateCreativeWork(input: Record<string, unknown>): Validation
 }
 
 export function validateResource(resource: AdminResource, input: Record<string, unknown>) {
+  if (resource === "project") return validateProjectCover(input);
   if (resource === "series") return validateSeries(input);
   if (resource === "episode") return validateEpisode(input);
   return validateCreativeWork(input);

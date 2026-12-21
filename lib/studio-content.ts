@@ -26,8 +26,9 @@ export type StudioSnapshot = {
   originalWorkCount: number | null;
 };
 
-const projectColumns =
-  "id,slug,title,subtitle,description,project_type,cover_image_url,featured,featured_order,status,start_date,published_at,created_at,updated_at";
+// Keep project reads compatible before the additive cover-alt migration is applied.
+// Supabase returns the new field automatically once it exists.
+const projectColumns = "*";
 const seriesColumns =
   "id,project_id,slug,title,subtitle,description,cover_image_url,featured,display_order,status,started_at,published_at,created_at,updated_at";
 const episodeColumns =

@@ -19,6 +19,7 @@ import {
 import { getSupabaseAdmin } from "../../../../lib/supabase-admin";
 
 const resourceTables = {
+  project: MATTYC_CONTENT_TABLES.projects,
   series: MATTYC_CONTENT_TABLES.series,
   episode: MATTYC_CONTENT_TABLES.episodes,
   creativeWork: MATTYC_CONTENT_TABLES.creativeWorks,
@@ -92,7 +93,12 @@ type MutationBody = {
 
 function parseMutation(body: MutationBody | null) {
   const resource = body?.resource;
-  if (resource !== "series" && resource !== "episode" && resource !== "creativeWork") {
+  if (
+    resource !== "project" &&
+    resource !== "series" &&
+    resource !== "episode" &&
+    resource !== "creativeWork"
+  ) {
     return { error: "Unknown content type." } as const;
   }
   if (!body?.data || typeof body.data !== "object" || Array.isArray(body.data)) {
@@ -117,6 +123,9 @@ export async function POST(request: NextRequest) {
   const parsed = parseMutation(body);
   if ("error" in parsed) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+  if (parsed.resource === "project") {
+    return NextResponse.json({ error: "Projects can only be updated." }, { status: 405 });
   }
 
   const { data, error } = await supabase
