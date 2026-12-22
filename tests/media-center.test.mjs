@@ -212,3 +212,20 @@ test("Journey uses the published media source with dated chronological ordering 
   assert.match(listing, /\.order\("event_date", \{ ascending: false, nullsFirst: false \}\)/);
   assert.match(route, /revalidatePath\("\/journey"\)/);
 });
+
+test("Media archive shows clickable photo-only tiles while preserving filtering and detail stories", () => {
+  const archive = readFileSync(new URL("../app/media/page.tsx", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../app/media/media-archive.module.css", import.meta.url), "utf8");
+  const detail = readFileSync(new URL("../app/media/MediaDetailView.tsx", import.meta.url), "utf8");
+  assert.match(archive, /entries\.map\(\(entry\)/);
+  assert.match(archive, /href=\{\x60\/media\/\$\{entry.slug\}\x60\} aria-label=\{entry.title\}/);
+  assert.match(archive, /<MediaPhoto src=\{entry.cover_image_url\}/);
+  assert.doesNotMatch(archive, /MediaLightbox|<MediaCard\b|entry\.excerpt|entry\.event_date|getFeaturedMediaEntry/);
+  assert.match(archive, /getPublishedMediaEntries\(\{ category:/);
+  assert.match(archive, /role="search"/);
+  assert.match(archive, /aria-label="Media pages"/);
+  assert.match(styles, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(styles, /\.tile:focus-visible/);
+  assert.match(detail, /entry\.repertoire/);
+  assert.match(detail, /MediaLightbox/);
+});
