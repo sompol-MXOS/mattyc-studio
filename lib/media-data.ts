@@ -37,6 +37,7 @@ export async function getPublishedMediaEntries(options: {
   search?: string;
   page?: number;
   pageSize?: number;
+  timeline?: boolean;
 } = {}): Promise<MediaDataResult<{ entries: MediaEntry[]; count: number }>> {
   const supabase = getMediaPublicClient();
   if (!supabase) return unavailable({ entries: [], count: 0 });
@@ -51,16 +52,19 @@ export async function getPublishedMediaEntries(options: {
     .eq("is_archived", false);
 
   if (options.category) query = query.eq("category", options.category);
+  if (options.timeline) query = query.not("event_date", "is", null);
   const safeSearch = options.search?.trim().replace(/[^\p{L}\p{N}\s'"-]/gu, " ").replace(/\s+/g, " ").slice(0, 100);
   if (safeSearch) {
     query = query.or(`title.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%,repertoire.ilike.%${safeSearch}%`);
   }
 
+  // The Journey is chronological, independent of Media Center's editorial ordering.
+  if (!options.timeline) query = query.order("display_order", { ascending: true, nullsFirst: false });
   const { data, error, count } = await query
-    .order("display_order", { ascending: true, nullsFirst: false })
     .order("event_date", { ascending: false, nullsFirst: false })
     .order("published_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .range(from, from + pageSize - 1);
 
   if (error) return mediaReadError("listing", { entries: [], count: 0 }, error);

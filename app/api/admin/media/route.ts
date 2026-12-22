@@ -23,6 +23,7 @@ function migrationMissing(error: { code?: string; message?: string } | null) {
 
 function refreshMedia(slug?: string, previousSlug?: string) {
   revalidatePath("/media");
+  revalidatePath("/journey");
   revalidatePath("/media/[slug]", "page");
   if (slug) revalidatePath(`/media/${slug}`);
   if (previousSlug && previousSlug !== slug) revalidatePath(`/media/${previousSlug}`);
