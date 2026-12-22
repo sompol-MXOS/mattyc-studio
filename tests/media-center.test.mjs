@@ -195,3 +195,20 @@ test("protected media images avoid persistent signed URL and optimizer caches", 
   assert.match(uploadRoute, /cacheControl: "60"/);
   assert.match(mediaPhoto, /unoptimized/);
 });
+
+test("Journey uses the published media source with dated chronological ordering and mutation revalidation", () => {
+  const page = readFileSync(new URL("../app/journey/page.tsx", import.meta.url), "utf8");
+  const queries = readFileSync(new URL("../lib/media-data.ts", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../app/api/admin/media/route.ts", import.meta.url), "utf8");
+  const listing = queries.split("export const getFeaturedMediaEntry")[0];
+  assert.match(page, /getPublishedMediaEntries\(\{ timeline: true, page, pageSize \}\)/);
+  assert.match(page, /if \(!entry.event_date\) continue/);
+  assert.match(page, /href=\{`\/media\/\$\{entry.slug\}`\}/);
+  assert.match(page, /<MediaPhoto src=\{entry.cover_image_url\}/);
+  assert.match(page, /href="\/journey\/road-to-2027-van-cliburn"/);
+  assert.match(listing, /\.eq\("is_published", true\)\s*\.eq\("is_archived", false\)/);
+  assert.match(listing, /if \(options.timeline\) query = query.not\("event_date", "is", null\)/);
+  assert.match(listing, /if \(!options.timeline\) query = query.order\("display_order"/);
+  assert.match(listing, /\.order\("event_date", \{ ascending: false, nullsFirst: false \}\)/);
+  assert.match(route, /revalidatePath\("\/journey"\)/);
+});
